@@ -74,3 +74,64 @@ This project adheres to professional Git branching and collaboration standards:
 3. **Preview the website:**
    Open `src/index.html` in any modern web browser.
 
+
+---
+
+## 🔄 CI/CD Pipeline
+
+Every push to `main` runs the workflow in `.github/workflows/deploy.yml`.
+
+```text
+push to main
+     │
+     ├─ Job 1: Automated Tests
+     │    ├─ npm ci
+     │    ├─ npm run test:ci      (Jest - 33 tests)
+     │    └─ npm run build        (verifies the site builds)
+     │
+     └─ Job 2: Deploy to Vercel   (needs: test)
+          ├─ vercel pull          (fetch production settings)
+          ├─ vercel build --prod  (build artifacts)
+          └─ vercel deploy        (publish to production)
+```
+
+**Live site:** https://student-portfolio-teal-six.vercel.app
+
+### Deployment model
+
+Vercel's own Git integration is disabled in `vercel.json`:
+
+```json
+{ "git": { "deploymentEnabled": false } }
+```
+
+Nothing is configured by hand in the Vercel dashboard. A production
+deployment can only be produced by this pipeline, and only after the test
+job passes — `deploy` declares `needs: test`, so a failing test blocks the
+release.
+
+### Secrets
+
+Vercel credentials are stored as encrypted GitHub repository secrets
+(Settings → Secrets and variables → Actions) and are never committed:
+
+| Secret | Purpose |
+|---|---|
+| `VERCEL_TOKEN` | Authenticates the Vercel CLI |
+| `VERCEL_ORG_ID` | Identifies the Vercel account |
+| `VERCEL_PROJECT_ID` | Identifies the project to deploy |
+
+### Automated tests
+
+`tests/pages.test.js` checks every page for:
+
+- HTML5 doctype, `lang` attribute, non-empty `<title>`, responsive viewport
+- A link to the shared stylesheet
+- Navigation entries for all five pages (consistency across the site)
+- **Broken internal links** — any `href` pointing to a missing `.html` file fails the build
+
+### Build step
+
+`scripts/build.mjs` assembles a clean `public/` directory from `src/` and
+`styles/`, so the deployed output contains only the site itself — not tests,
+workflows or `node_modules`.
