@@ -34,3 +34,9 @@ node_modules/
 dist/
 build/
 
+
+# Vercel CLI (contains project linkage - must never be committed)
+.vercel/
+
+# Build output
+public/

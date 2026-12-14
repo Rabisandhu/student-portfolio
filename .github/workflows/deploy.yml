@@ -1,0 +1,110 @@
+# ---------------------------------------------------------------
+#  CI/CD Pipeline - University Clubs Portal
+#
+#  Triggered on every push to main. Two stages:
+#    1. test   -> install dependencies and run the automated test suite
+#    2. deploy -> build and deploy to Vercel through the Vercel CLI
+#
+#  Deployment happens ONLY through this pipeline. Vercel's own Git
+#  integration is switched off in vercel.json, so a push cannot be
+#  deployed by Vercel directly - it has to pass the tests here first.
+#
+#  Vercel credentials are stored as encrypted GitHub repository secrets
+#  and are never committed to the repository:
+#    Settings > Secrets and variables > Actions
+#      VERCEL_TOKEN       - token from vercel.com/account/tokens
+#      VERCEL_ORG_ID      - from .vercel/project.json after `vercel link`
+#      VERCEL_PROJECT_ID  - from .vercel/project.json after `vercel link`
+# ---------------------------------------------------------------
+
+name: CI/CD - Test and Deploy to Vercel
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  # -------------------------------------------------------------
+  # Stage 1 - Continuous Integration
+  # -------------------------------------------------------------
+  test:
+    name: Automated Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run test suite
+        run: npm run test:ci
+
+      - name: Verify the site builds
+        run: npm run build
+
+  # -------------------------------------------------------------
+  # Stage 2 - Continuous Deployment
+  # Runs only after the tests pass, and only for a push to main.
+  # A pull request runs the tests but is never deployed.
+  # -------------------------------------------------------------
+  deploy:
+    name: Deploy to Vercel (Production)
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    # The Vercel CLI reads these from the environment.
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel environment information
+        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Build project artifacts
+        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Deploy to Vercel
+        id: deploy
+        run: |
+          DEPLOY_URL=$(vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }})
+          echo "url=$DEPLOY_URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed to $DEPLOY_URL"
+
+      - name: Write deployment summary
+        run: |
+          {
+            echo "### Deployment successful"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo "| Author | ${{ github.actor }} |"
+            echo "| Live URL | ${{ steps.deploy.outputs.url }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

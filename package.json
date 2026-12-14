@@ -1,0 +1,17 @@
+{
+  "name": "university-clubs-portal",
+  "version": "1.0.0",
+  "description": "University Clubs Portal - static site with an automated CI/CD pipeline",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "jest",
+    "test:ci": "jest --ci --reporters=default"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "jest": {
+    "testEnvironment": "node"
+  }
+}
