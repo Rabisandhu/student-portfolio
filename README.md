@@ -89,10 +89,15 @@ push to main
      │    ├─ npm run test:ci      (Jest - 33 tests)
      │    └─ npm run build        (verifies the site builds)
      │
-     └─ Job 2: Deploy to Vercel   (needs: test)
-          ├─ vercel pull          (fetch production settings)
-          ├─ vercel build --prod  (build artifacts)
-          └─ vercel deploy        (publish to production)
+     ├─ Job 2: Deploy to Vercel   (needs: test)
+     │    ├─ vercel pull          (fetch production settings)
+     │    ├─ vercel build --prod  (build artifacts)
+     │    └─ vercel deploy        (publish to production)
+     │
+     └─ Job 3: Load Test          (needs: deploy)
+          ├─ install Apache JMeter
+          ├─ drive traffic at the live site
+          └─ fail the run if thresholds are breached
 ```
 
 **Live site:** https://student-portfolio-teal-six.vercel.app
@@ -135,3 +140,26 @@ Vercel credentials are stored as encrypted GitHub repository secrets
 `scripts/build.mjs` assembles a clean `public/` directory from `src/` and
 `styles/`, so the deployed output contains only the site itself — not tests,
 workflows or `node_modules`.
+
+### Load testing
+
+After a successful deployment the pipeline runs a JMeter load test against
+the live site (`tests/load/load-test.jmx`):
+
+| Parameter | Value |
+|---|---|
+| Concurrent users | 10 |
+| Ramp-up | 5 seconds |
+| Loops per user | 3 |
+| Pages per loop | 5 |
+| Total requests | 150 |
+
+Every request asserts an HTTP 200 response. JMeter's non-GUI mode always
+exits 0 even when requests fail, so `scripts/check-load-results.mjs` parses
+the `.jtl` output and fails the job when either threshold is breached:
+
+- error rate above **0%**
+- 95th percentile response time above **3000 ms**
+
+The full JMeter HTML dashboard is uploaded as a build artifact
+(`jmeter-load-report`) and can be downloaded from the run page.

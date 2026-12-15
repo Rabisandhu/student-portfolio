@@ -108,3 +108,70 @@ jobs:
             echo "| Author | ${{ github.actor }} |"
             echo "| Live URL | ${{ steps.deploy.outputs.url }} |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # -------------------------------------------------------------
+  # Stage 3 - Load testing
+  # Runs after a successful production deployment and drives real
+  # traffic at the live site with Apache JMeter. The run fails if the
+  # error rate or the p95 response time breaches the thresholds in
+  # scripts/check-load-results.mjs.
+  # -------------------------------------------------------------
+  load-test:
+    name: Load Test (JMeter)
+    needs: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    env:
+      JMETER_VERSION: '5.6.3'
+      TARGET_HOST: 'student-portfolio-teal-six.vercel.app'
+      USERS: '10'
+      RAMP: '5'
+      LOOPS: '3'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Apache JMeter
+        run: |
+          curl -sSL -o jmeter.tgz \
+            "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz"
+          tar -xzf jmeter.tgz
+          "./apache-jmeter-${JMETER_VERSION}/bin/jmeter" --version
+
+      - name: Run load test
+        run: |
+          mkdir -p load-results
+          "./apache-jmeter-${JMETER_VERSION}/bin/jmeter" \
+            --nongui \
+            --testfile tests/load/load-test.jmx \
+            --logfile load-results/results.jtl \
+            --reportatendofloadtests \
+            --reportoutputfolder load-results/html-report \
+            -Jhost="${TARGET_HOST}" \
+            -Jusers="${USERS}" \
+            -Jramp="${RAMP}" \
+            -Jloops="${LOOPS}"
+
+      - name: Evaluate results against thresholds
+        run: node scripts/check-load-results.mjs load-results/results.jtl
+
+      - name: Upload JMeter HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jmeter-load-report
+          path: load-results/
+          retention-days: 14
